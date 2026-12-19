@@ -195,6 +195,7 @@ function load(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):
 function store(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast("Stockage plein ou bloqué");return false}}
 let lots=load("pz_lots",[]);
 let cat=load("pz_cat",{});
+let base=load("pz_base",{});
 let filter="sortir";
 
 /* ---------- utilitaires ---------- */
@@ -221,7 +222,16 @@ function fmtPer(i){const[y,m,d]=i.split("-").map(Number);return d===eom(y,m)?pad
 function daysLeft(i){const[y,m,d]=i.split("-").map(Number);const t=new Date(y,m-1,d),n=new Date();return Math.round((t-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5)}
 function klass(d){return d<0?"exp":d<=90?"soon":d<=180?"mid":"ok"}
 function badgeText(d){if(d<0)return"Périmé depuis "+Math.abs(d)+" j";if(d===0)return"Périme aujourd'hui";if(d<=60)return"Dans "+d+" j";return"Dans "+Math.round(d/30.4)+" mois"}
-function lookup(g){return g&&cat[g]||""}
+function ean13chk(b){let t=0;for(let i=0;i<12;i++)t+=(+b[i])*(i%2?3:1);return(10-t%10)%10}
+function lookup(g){
+  if(!g)return"";
+  let n=cat[g]||base[g];if(n)return n;
+  if(g[0]!=="0"){const b=g.slice(1,13),a="0"+b+ean13chk(b);n=cat[a]||base[a]}
+  return n||"";
+}
+function loadBase(){
+  fetch("catalogue.json",{cache:"no-cache"}).then(r=>r.json()).then(j=>{const it=j&&j.items;if(it&&Object.keys(it).length){base=it;store("pz_base",base)}}).catch(()=>{});
+}
 
 /* ---------- GS1 ---------- */
 function parseGS1(raw){
@@ -324,7 +334,7 @@ function onCode(c){
   else gt=normGtin(c.raw);
   if(!gt&&!lot){msg("Code lu mais non reconnu : "+c.raw.slice(0,40),"warn");return}
   paused=true;
-  const nm=lookup(gt);curSerial=(g&&g.serial)||"";curSrc=nm?"ton catalogue":"";
+  const nm=lookup(gt);curSerial=(g&&g.serial)||"";curSrc=nm?"catalogue de la pharmacie":"";
   $("f-code").value=showCode(gt);$("f-des").value=nm;$("f-lot").value=lot;$("f-per").value=per;$("f-qte").value="1";
   const full=gt&&lot&&per;
   $("res-title").textContent=full?"Data Matrix lu ✓":"Code produit lu";
@@ -488,7 +498,7 @@ function exportCSV(){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
   a.download="peremptions-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-function info(){$("m-info").textContent=Object.keys(cat).length+" produits dans le catalogue · "+lots.length+" lots enregistrés"}
+function info(){$("m-info").textContent=new Set([...Object.keys(base),...Object.keys(cat)]).size+" produits dans le catalogue · "+lots.length+" lots enregistrés"}
 
 /* ---------- navigation ---------- */
 function show(v){
@@ -510,6 +520,7 @@ $("m-export").addEventListener("click",exportCSV);
 $("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";curSerial="";curSrc="";$("res").hidden=false;renderFiche();msg("")});
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()});
 renderList();
+loadBase();
 </script>
 </body>
 </html>

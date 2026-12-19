@@ -433,25 +433,52 @@ function parseCSV(text){
   if(cur||row.length){row.push(cur);rows.push(row)}
   return rows.filter(r=>r.some(x=>x.trim()));
 }
-let csvRows=[];
+let csvRows=[],csvHeader=false;
+function guessCols(rows){
+  const sample=rows.slice(0,300);const n=Math.max(...rows.slice(0,200).map(r=>r.length));
+  let best=0,bs=-1;
+  for(let c=0;c<n;c++){const k=sample.filter(r=>normGtin(r[c])).length;if(k>bs){bs=k;best=c}}
+  let des=-1,bl=-1;
+  for(let c=0;c<n;c++){
+    if(c===best)continue;
+    const vals=sample.map(r=>(r[c]||"").trim()).filter(Boolean);
+    if(vals.length<sample.length*.5)continue;
+    const txt=vals.filter(v=>!/^[\d.,\s+\-]+$/.test(v));
+    if(txt.length<vals.length*.8)continue;
+    const avg=txt.reduce((a,v)=>a+v.length,0)/txt.length;
+    if(avg>bl){bl=avg;des=c}
+  }
+  return[best,des<0?Math.min(1,n-1):des];
+}
 $("imp-file").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;
   try{
-    csvRows=parseCSV(decodeBuf(await f.arrayBuffer()));
-    if(csvRows.length<2){$("imp-status").textContent="Fichier vide ou illisible.";return}
-    const head=csvRows[0];
-    for(const id of["imp-c1","imp-c2"]){const s=$(id);s.textContent="";head.forEach((h,i)=>{const o=document.createElement("option");o.value=i;o.textContent=(h||"Colonne "+(i+1)).trim();s.append(o)})}
-    const gi=head.findIndex(h=>/cip|ean|gtin|code/i.test(h)),ni=head.findIndex(h=>/d[eé]sign|libell|produit|nom|article/i.test(h));
-    $("imp-c1").value=gi>=0?gi:0;$("imp-c2").value=ni>=0?ni:Math.min(1,head.length-1);
-    $("imp-prev").textContent=(csvRows.length-1)+" lignes. Exemple : "+(csvRows[1]||[]).slice(0,4).join(" | ");
+    const all=parseCSV(decodeBuf(await f.arrayBuffer()));
+    const body=all.filter(r=>r.length>=4);
+    if(body.length<2){$("imp-status").textContent="Fichier vide ou illisible.";return}
+    csvHeader=!body[0].some(c=>normGtin(c));
+    csvRows=csvHeader?body.slice(1):body;
+    const n=Math.max(...body.slice(0,200).map(r=>r.length));
+    for(const id of["imp-c1","imp-c2"]){
+      const s=$(id);s.textContent="";
+      for(let i=0;i<n;i++){
+        const o=document.createElement("option");o.value=i;
+        const h=csvHeader?(body[0][i]||"").trim():"";
+        const ex=((csvRows[0]||[])[i]||"").trim().slice(0,24);
+        o.textContent=(h||"Colonne "+(i+1))+(ex?"  ·  ex. "+ex:"");s.append(o);
+      }
+    }
+    const[g,d]=guessCols(csvRows);$("imp-c1").value=g;$("imp-c2").value=d;
+    $("imp-prev").textContent=csvRows.length+" lignes lues. Vérifie que les deux colonnes choisies sont les bonnes.";
     $("imp-map").hidden=false;$("imp-status").textContent="";
   }catch(err){$("imp-status").textContent="Impossible de lire ce fichier."}
 });
 $("imp-go").addEventListener("click",()=>{
   const c1=+$("imp-c1").value,c2=+$("imp-c2").value;let ok=0,skip=0;
-  for(const r of csvRows.slice(1)){const g=normGtin(r[c1]),n=(r[c2]||"").trim();if(g&&n){cat[g]=n.slice(0,120);ok++}else skip++}
+  for(const r of csvRows){const g=normGtin(r[c1]),n=(r[c2]||"").trim();if(g&&n){cat[g]=n.slice(0,120);ok++}else skip++}
   if(!ok){$("imp-status").textContent="Aucune ligne exploitable (codes de 8, 12, 13 ou 14 chiffres attendus).";return}
-  store("pz_cat",cat);$("imp-status").textContent=ok+" produits importés"+(skip?" ("+skip+" lignes ignorées)":"")+".";$("imp-map").hidden=true;info();toast("Catalogue importé");
+  if(!store("pz_cat",cat)){$("imp-status").textContent="Catalogue trop volumineux pour la mémoire du navigateur.";return}
+  $("imp-status").textContent=ok+" produits importés"+(skip?" ("+skip+" lignes ignorées)":"")+".";$("imp-map").hidden=true;info();toast("Catalogue importé");
 });
 function exportCSV(){
   const q=x=>{x=String(x==null?"":x);return/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};

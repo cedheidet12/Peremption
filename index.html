@@ -56,6 +56,15 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .acts{display:flex;gap:8px;margin-top:14px}
 .acts .btn{flex:1;text-align:center}
+#fiche{margin:6px 0 4px;padding:12px;border-radius:12px;background:var(--sage-l)}
+#fi-name{font-size:19px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+#fi-name.unk{font-size:16px;font-weight:600;color:var(--org)}
+#fi-src{margin-top:2px}
+.fi-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.fi-row:first-child{margin-top:8px}
+.fi-k{color:var(--mut);flex:none}
+.fi-v{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.fi-v.exp{color:var(--red)}.fi-v.soon{color:var(--org)}.fi-v.mid{color:var(--yel)}.fi-v.ok{color:var(--ok)}
 </style>
 <section id="v-scan">
   <div id="cam-wrap">
@@ -70,6 +79,12 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
   <p id="scanmsg" hidden></p>
   <div id="res" hidden>
     <h2 id="res-title">Produit détecté</h2>
+    <div id="fiche">
+      <div id="fi-name"></div>
+      <div id="fi-src" class="small"></div>
+      <div id="fi-grid"></div>
+    </div>
+    <p class="small" style="margin:12px 0 0">Corriger si besoin :</p>
     <label class="f" for="f-code">Code (CIP / EAN)</label>
     <input id="f-code" type="text" inputmode="numeric" autocomplete="off">
     <label class="f" for="f-des">Désignation</label>
@@ -309,14 +324,52 @@ function onCode(c){
   else gt=normGtin(c.raw);
   if(!gt&&!lot){msg("Code lu mais non reconnu : "+c.raw.slice(0,40),"warn");return}
   paused=true;
-  $("f-code").value=showCode(gt);$("f-des").value=lookup(gt);$("f-lot").value=lot;$("f-per").value=per;$("f-qte").value="1";
+  const nm=lookup(gt);curSerial=(g&&g.serial)||"";curSrc=nm?"ton catalogue":"";
+  $("f-code").value=showCode(gt);$("f-des").value=nm;$("f-lot").value=lot;$("f-per").value=per;$("f-qte").value="1";
   const full=gt&&lot&&per;
   $("res-title").textContent=full?"Data Matrix lu ✓":"Code produit lu";
-  $("res").hidden=false;
-  msg(full?(lookup(gt)?"Vérifie puis enregistre.":"Nouveau produit : indique sa désignation."):"Il manque le lot et/ou la péremption : saisis-les (ils sont imprimés sur la boîte).","warn");
-  setTimeout(()=>{(!$("f-des").value?$("f-des"):!$("f-lot").value?$("f-lot"):!$("f-per").value?$("f-per"):$("btn-save")).focus({preventScroll:false})},50);
+  $("res").hidden=false;renderFiche();
+  msg(full?(nm?"Vérifie puis enregistre.":"Nouveau produit : recherche du nom…"):"Il manque le lot et/ou la péremption : saisis-les (ils sont imprimés sur la boîte).","warn");
+  if(!nm&&gt){
+    const my=gt;
+    onlineLookup(gt).then(r=>{
+      if(r&&!$("f-des").value.trim()&&normGtin($("f-code").value)===my){$("f-des").value=r.name;curSrc=r.src;renderFiche();msg("Nom trouvé via "+r.src+". Vérifie puis enregistre.","warn")}
+      else if(!r&&!$("f-des").value.trim()&&normGtin($("f-code").value)===my){msg("Produit inconnu : saisis son nom une fois, il sera retenu pour les prochains scans.","warn")}
+    });
+  }
+  $("res").scrollIntoView({behavior:"smooth",block:"start"});
 }
-function closeRes(){$("res").hidden=true;lastAt=Date.now();paused=false;if(running)msg("Caméra active. Présente le code suivant.")}
+function closeRes(){$("res").hidden=true;curSerial="";curSrc="";lastAt=Date.now();paused=false;window.scrollTo({top:0,behavior:"smooth"});if(running)msg("Caméra active. Présente le code suivant.")}
+
+/* ---------- fiche produit ---------- */
+let curSerial="",curSrc="";
+function renderFiche(){
+  const name=$("f-des").value.trim();
+  const n=$("fi-name");n.textContent=name||"Produit inconnu : saisis son nom ci-dessous";n.className=name?"":"unk";
+  $("fi-src").textContent=name&&curSrc?"Nom trouvé : "+curSrc:"";
+  const g=$("fi-grid");g.textContent="";
+  const add=(k,v,cls)=>{const r=el("div","fi-row");r.append(el("span","fi-k",k),el("span","fi-v"+(cls?" "+cls:""),v));g.append(r)};
+  add("Code CIP / EAN",$("f-code").value.trim()||"—");
+  add("N° de lot",$("f-lot").value.trim()||"—");
+  const p=parsePer($("f-per").value);
+  if(p){const d=daysLeft(p);add("Péremption",fmtPer(p)+" · "+badgeText(d),klass(d))}else add("Péremption","—");
+  if(curSerial)add("N° de série",curSerial);
+  add("Quantité",$("f-qte").value||"1");
+}
+for(const id of["f-code","f-des","f-lot","f-per","f-qte"])$(id).addEventListener("input",renderFiche);
+async function onlineLookup(gt){
+  const code=showCode(gt);if(!code||navigator.onLine===false)return null;
+  const hosts=[["world.openbeautyfacts.org","Open Beauty Facts"],["world.openfoodfacts.org","Open Food Facts"],["world.openproductsfacts.org","Open Products Facts"]];
+  const one=([h,label])=>fetch("https://"+h+"/api/v2/product/"+encodeURIComponent(code)+".json?fields=product_name,product_name_fr,generic_name_fr,brands,quantity",{signal:AbortSignal.timeout?AbortSignal.timeout(5000):undefined})
+    .then(r=>r.json()).then(j=>{
+      const p=j&&j.status===1&&j.product;const nm=p&&(p.product_name_fr||p.product_name||p.generic_name_fr);
+      if(!nm)throw new Error("none");
+      const brand=p.brands?String(p.brands).split(",")[0].trim():"";
+      const parts=[];if(brand&&!nm.toLowerCase().includes(brand.toLowerCase()))parts.push(brand);parts.push(nm);if(p.quantity)parts.push(p.quantity);
+      return{name:parts.join(" – ").slice(0,120),src:label};
+    });
+  try{return await Promise.any(hosts.map(one))}catch(e){return null}
+}
 function saveLot(){
   const code=$("f-code").value.trim();const gtin=normGtin(code);
   const des=$("f-des").value.trim(),lot=$("f-lot").value.trim(),per=parsePer($("f-per").value);
@@ -427,7 +480,7 @@ $("torch").addEventListener("click",async()=>{try{torchOn=!torchOn;await stream.
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;filter=b.dataset.f;document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",c===b));renderList()});
 $("q").addEventListener("input",renderList);
 $("m-export").addEventListener("click",exportCSV);
-$("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";$("res").hidden=false;msg("")});
+$("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";curSerial="";curSrc="";$("res").hidden=false;renderFiche();msg("")});
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()});
 renderList();
 </script>

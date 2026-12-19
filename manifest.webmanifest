@@ -1,0 +1,9 @@
+{
+  "name": "Péremptions",
+  "short_name": "Péremptions",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f2e8",
+  "theme_color": "#43654a",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}

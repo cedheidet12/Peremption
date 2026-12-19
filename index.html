@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#43654a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Péremptions</title>
+<style>
+:root{
+  --bg:#f5f2e8;--card:#fffdf8;--ink:#26302a;--mut:#6a7468;--line:#e2ddcd;
+  --sage:#5f8566;--sage-d:#43654a;--sage-l:#e3ecdf;
+  --red:#b3372f;--red-l:#f7dfdc;--org:#c06a14;--org-l:#fbe8d2;--yel:#8f7a14;--yel-l:#f6efc9;--ok:#4a7a52;--ok-l:#e3ecdf;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#1a1f1b;--card:#232a24;--ink:#e8ece6;--mut:#9aa597;--line:#38413a;
+  --sage:#7fa786;--sage-d:#9cc4a3;--sage-l:#2a3a2d;
+  --red:#ee8a80;--red-l:#4a2623;--org:#f0a560;--org-l:#47301a;--yel:#e0cb62;--yel-l:#3f3a17;--ok:#8fc19a;--ok-l:#2a3a2d;
+}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+input[type=text],input[type=search],input[type=number],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.btn{border:1px solid var(--sage);background:transparent;color:var(--sage-d);border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}
+.btn.fill{background:var(--sage-d);border-color:var(--sage-d);color:#fff}
+@media (prefers-color-scheme:dark){.btn.fill{background:var(--sage);border-color:var(--sage);color:#11170f}}
+.btn.danger{border-color:var(--red);color:var(--red)}
+.btn[disabled]{opacity:.5}
+.small{font-size:13px;color:var(--mut)}
+header{padding:calc(14px + env(safe-area-inset-top)) 16px 6px}
+header h1{margin:0;font-size:20px;letter-spacing:-.01em}
+</style>
+</head>
+<body>
+
+<header><h1>Péremptions</h1></header>
+
+<!-- ============ SCAN ============ -->
+<style>
+#cam-wrap{position:relative;margin:8px 16px;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:4/3}
+#video{width:100%;height:100%;object-fit:cover;display:block}
+#frame{position:absolute;inset:18% 12%;border:3px solid rgba(255,255,255,.85);border-radius:14px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+#cam-start{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;background:#1c231e;color:#fff;text-align:center;padding:20px}
+#cam-start p{margin:0;font-size:14px;opacity:.85}
+#torch{position:absolute;right:10px;top:10px;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;padding:8px 12px;font-size:14px}
+#scanmsg{margin:0 16px;padding:9px 12px;border-radius:10px;background:var(--sage-l);color:var(--sage-d);font-size:14px}
+#scanmsg.warn{background:var(--org-l);color:var(--org)}
+#scanmsg.err{background:var(--red-l);color:var(--red)}
+#res{margin:10px 16px;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+#res h2{margin:0 0 2px;font-size:17px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acts{display:flex;gap:8px;margin-top:14px}
+.acts .btn{flex:1;text-align:center}
+</style>
+<section id="v-scan">
+  <div id="cam-wrap">
+    <video id="video" playsinline muted></video>
+    <div id="frame" hidden></div>
+    <button id="torch" hidden>🔦 Lampe</button>
+    <div id="cam-start">
+      <button class="btn fill" id="btn-start" style="font-size:17px;padding:14px 22px">Démarrer la caméra</button>
+      <p>Place le Data Matrix (ou le code-barres) dans le cadre. Aucune photo n'est enregistrée.</p>
+    </div>
+  </div>
+  <p id="scanmsg" hidden></p>
+  <div id="res" hidden>
+    <h2 id="res-title">Produit détecté</h2>
+    <label class="f" for="f-code">Code (CIP / EAN)</label>
+    <input id="f-code" type="text" inputmode="numeric" autocomplete="off">
+    <label class="f" for="f-des">Désignation</label>
+    <input id="f-des" type="text" autocomplete="off" placeholder="Nom du produit, contenance">
+    <div class="grid2">
+      <div><label class="f" for="f-lot">N° de lot</label><input id="f-lot" type="text" autocomplete="off"></div>
+      <div><label class="f" for="f-per">Péremption (MM/AAAA)</label><input id="f-per" type="text" inputmode="numeric" autocomplete="off" placeholder="03/2027"></div>
+    </div>
+    <div class="grid2">
+      <div><label class="f" for="f-qte">Quantité</label><input id="f-qte" type="number" min="1" value="1" inputmode="numeric"></div>
+      <div></div>
+    </div>
+    <div class="acts">
+      <button class="btn fill" id="btn-save">Enregistrer</button>
+      <button class="btn" id="btn-skip">Ignorer</button>
+    </div>
+  </div>
+  <p class="small" style="margin:10px 16px 0">Astuce : bonne lumière, code net dans le cadre, à 15–20 cm. Appuie sur « Lampe » si c'est sombre.</p>
+</section>
+
+<!-- ============ LISTE ============ -->
+<style>
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px 16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-size:22px;line-height:1.1}
+.stat span{font-size:11.5px;color:var(--mut)}
+.stat.r b{color:var(--red)}.stat.o b{color:var(--org)}.stat.y b{color:var(--yel)}
+.bar{padding:6px 16px 0;display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;white-space:nowrap;font-size:14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--sage);border-color:var(--sage);color:#fff}
+#list{padding:10px 16px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:10px;align-items:stretch;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row .tag{width:6px;flex:none;background:var(--ok)}
+.row.exp .tag{background:var(--red)}.row.soon .tag{background:var(--org)}.row.mid .tag{background:var(--yel)}.row.done .tag{background:var(--mut)}
+.row .body{flex:1;min-width:0;padding:10px 0}
+.row .nm{font-weight:600;overflow-wrap:anywhere}
+.row .sub{font-size:13px;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
+.row .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding:10px 10px 10px 0;flex:none}
+.badge{font-size:12.5px;padding:3px 8px;border-radius:999px;background:var(--ok-l);color:var(--ok);white-space:nowrap}
+.exp .badge{background:var(--red-l);color:var(--red)}.soon .badge{background:var(--org-l);color:var(--org)}.mid .badge{background:var(--yel-l);color:var(--yel)}.done .badge{background:var(--line);color:var(--mut)}
+.dt{font-weight:600;font-size:14px}
+.row .btn{padding:6px 11px;font-size:14px}
+.empty{text-align:center;color:var(--mut);padding:36px 16px;font-size:15px}
+</style>
+<section id="v-list" hidden>
+  <div class="stats" aria-label="Résumé">
+    <div class="stat r"><b id="s-exp">0</b><span>Périmés</span></div>
+    <div class="stat o"><b id="s-3">0</b><span>≤ 3 mois</span></div>
+    <div class="stat y"><b id="s-6">0</b><span>3 à 6 mois</span></div>
+    <div class="stat"><b id="s-all">0</b><span>Lots suivis</span></div>
+  </div>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Rechercher un produit, un lot, un code…" autocomplete="off">
+    <div class="chips" id="chips">
+      <button class="chip" data-f="sortir" aria-pressed="true">À sortir</button>
+      <button class="chip" data-f="six" aria-pressed="false">3 à 6 mois</button>
+      <button class="chip" data-f="tous" aria-pressed="false">Tous</button>
+      <button class="chip" data-f="sortis" aria-pressed="false">Sortis</button>
+    </div>
+  </div>
+  <main id="list"></main>
+</section>
+
+<!-- ============ MENU ============ -->
+<style>
+.menuitem{display:block;width:100%;text-align:left;padding:15px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:16px;cursor:pointer}
+#v-menu{padding:8px 16px}
+#imp-map{margin-top:10px}
+</style>
+<section id="v-menu" hidden>
+  <button class="menuitem" id="m-manual">Ajouter un lot à la main</button>
+  <button class="menuitem" id="m-export">Exporter les lots (CSV)</button>
+  <label class="menuitem" for="imp-file" style="display:block">Importer un catalogue produits (CSV)</label>
+  <input id="imp-file" type="file" accept=".csv,.txt,.tsv,text/csv" hidden>
+  <div id="imp-map" hidden>
+    <label class="f" for="imp-c1">Colonne code (CIP / EAN)</label><select id="imp-c1"></select>
+    <label class="f" for="imp-c2">Colonne désignation</label><select id="imp-c2"></select>
+    <p class="small" id="imp-prev"></p>
+    <button class="btn fill" id="imp-go">Importer</button>
+  </div>
+  <p class="small" id="imp-status"></p>
+  <p class="small" id="m-info"></p>
+  <p class="small">Les données sont enregistrées sur ce téléphone. Pense à exporter régulièrement en CSV : si tu effaces les données du navigateur, elles disparaissent.</p>
+</section>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;border:0;background:transparent;padding:13px 4px;font-size:14px;color:var(--mut);cursor:pointer}
+nav button[aria-current=page]{color:var(--sage-d);font-weight:700}
+nav button b{display:block;font-size:20px;line-height:1.2;font-weight:400}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;z-index:30;max-width:90vw}
+</style>
+<nav>
+  <button id="n-scan" aria-current="page"><b>📷</b>Scanner</button>
+  <button id="n-list"><b>📋</b>Liste</button>
+  <button id="n-menu"><b>⋯</b>Menu</button>
+</nav>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e};
+
+/* ---------- stockage local ---------- */
+function load(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):def}catch(e){return def}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast("Stockage plein ou bloqué");return false}}
+let lots=load("pz_lots",[]);
+let cat=load("pz_cat",{});
+let filter="sortir";
+
+/* ---------- utilitaires ---------- */
+function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2600)}
+function safeId(s){return String(s).replace(/[^A-Za-z0-9_\-.~:@+]/g,"-").slice(0,180)}
+function normGtin(s){const d=String(s||"").replace(/\D/g,"");if(d.length===14)return d;if(d.length===13)return"0"+d;if(d.length===12)return"00"+d;if(d.length===8)return"000000"+d;return""}
+function showCode(g){return g?(g.startsWith("0")?g.slice(1):g):""}
+function pad(n){return String(n).padStart(2,"0")}
+function eom(y,m){return new Date(y,m,0).getDate()}
+function iso(y,m,d){return y+"-"+pad(m)+"-"+pad(d)}
+function fy(y){return y<100?2000+y:y}
+function valid(y,m,d){if(m<1||m>12||y<2000||y>2100)return null;const e=eom(y,m);if(!d)d=e;if(d<1||d>e)return null;return iso(y,m,d)}
+function parsePer(s){
+  s=String(s||"").trim().replace(/\s+/g,"");let m;
+  if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)))return valid(+m[1],+m[2],+m[3]);
+  if((m=s.match(/^(\d{4})-(\d{1,2})$/)))return valid(+m[1],+m[2],0);
+  if((m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/)))return valid(fy(+m[3]),+m[2],+m[1]);
+  if((m=s.match(/^(\d{1,2})[\/.\-](\d{2,4})$/)))return valid(fy(+m[2]),+m[1],0);
+  if((m=s.match(/^(\d{2})(\d{4})$/)))return valid(+m[2],+m[1],0);
+  if((m=s.match(/^(\d{2})(\d{2})$/)))return valid(2000+ +m[2],+m[1],0);
+  return null;
+}
+function fmtPer(i){const[y,m,d]=i.split("-").map(Number);return d===eom(y,m)?pad(m)+"/"+y:pad(d)+"/"+pad(m)+"/"+y}
+function daysLeft(i){const[y,m,d]=i.split("-").map(Number);const t=new Date(y,m-1,d),n=new Date();return Math.round((t-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5)}
+function klass(d){return d<0?"exp":d<=90?"soon":d<=180?"mid":"ok"}
+function badgeText(d){if(d<0)return"Périmé depuis "+Math.abs(d)+" j";if(d===0)return"Périme aujourd'hui";if(d<=60)return"Dans "+d+" j";return"Dans "+Math.round(d/30.4)+" mois"}
+function lookup(g){return g&&cat[g]||""}
+
+/* ---------- GS1 ---------- */
+function parseGS1(raw){
+  let s=String(raw||"").replace(/^\]d2/i,"").replace(/^\u001d/,"");
+  const out={};let i=0;
+  while(i<s.length){
+    const ai=s.slice(i,i+2);
+    if(ai==="01"){out.gtin=s.slice(i+2,i+16);i+=16}
+    else if(ai==="17"||ai==="15"||ai==="11"||ai==="13"){if(ai==="17")out.exp=s.slice(i+2,i+8);i+=8}
+    else if(ai==="10"||ai==="21"){let e=s.indexOf("\u001d",i+2);if(e<0)e=s.length;const v=s.slice(i+2,e);if(ai==="10")out.lot=v;else out.serial=v;i=e+1}
+    else break;
+  }
+  return out.gtin?out:null;
+}
+function gs1Date(v){if(!/^\d{6}$/.test(v||""))return"";return valid(2000+ +v.slice(0,2),+v.slice(2,4),+v.slice(4,6))||""}
+
+/* ---------- caméra et détection ---------- */
+let stream=null,detector=null,zx=null,running=false,paused=false,lastRaw="",lastAt=0,loopT=0,torchOn=false;
+const video=$("video"),work=document.createElement("canvas");
+function msg(t,k){const m=$("scanmsg");if(!t){m.hidden=true;return}m.textContent=t;m.className=k||"";m.hidden=false}
+async function ensureDecoder(){
+  if(detector||zx)return true;
+  try{
+    if("BarcodeDetector" in window){
+      const sup=await BarcodeDetector.getSupportedFormats();
+      const want=["data_matrix","ean_13","ean_8","upc_a","qr_code","code_128"].filter(f=>sup.includes(f));
+      if(want.includes("data_matrix")){detector=new BarcodeDetector({formats:want});return true}
+    }
+  }catch(e){}
+  try{
+    await new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js";s.onload=ok;s.onerror=ko;document.head.append(s)});
+    const Z=window.ZXing;const hints=new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.DATA_MATRIX,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.QR_CODE,Z.BarcodeFormat.CODE_128]);
+    hints.set(Z.DecodeHintType.TRY_HARDER,true);
+    const r=new Z.MultiFormatReader();r.setHints(hints);zx={Z,r};return true;
+  }catch(e){return false}
+}
+async function startCam(){
+  msg("Ouverture de la caméra…");
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg("Ce navigateur ne permet pas d'accéder à la caméra. Ouvre la page dans Chrome.","err");return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
+  }catch(e){
+    msg(e&&e.name==="NotAllowedError"?"Accès à la caméra refusé. Autorise-le dans les réglages du site (cadenas à côté de l'adresse), puis réessaie.":"Caméra indisponible ("+(e&&e.name||"erreur")+").","err");return;
+  }
+  video.srcObject=stream;await video.play().catch(()=>{});
+  $("cam-start").hidden=true;$("frame").hidden=false;
+  const tr=stream.getVideoTracks()[0];
+  try{const caps=tr.getCapabilities?tr.getCapabilities():{};
+    if(caps.focusMode&&caps.focusMode.includes("continuous"))await tr.applyConstraints({advanced:[{focusMode:"continuous"}]});
+    $("torch").hidden=!caps.torch;
+  }catch(e){}
+  if(!(await ensureDecoder())){msg("Impossible de charger le lecteur de codes. Vérifie la connexion internet.","err");return}
+  msg("Caméra active. Présente le code dans le cadre.");
+  running=true;paused=false;scheduleLoop();
+}
+function stopCam(){
+  running=false;clearTimeout(loopT);
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  video.srcObject=null;$("cam-start").hidden=false;$("frame").hidden=true;$("torch").hidden=true;torchOn=false;
+}
+function scheduleLoop(){clearTimeout(loopT);if(running)loopT=setTimeout(tick,detector?120:220)}
+async function tick(){
+  if(!running)return;
+  if(paused||video.readyState<2){scheduleLoop();return}
+  try{
+    let found=null;
+    if(detector){
+      const r=await detector.detect(video);
+      if(r&&r.length){
+        found=r.find(c=>c.format==="data_matrix")||r[0];
+        found={raw:found.rawValue,format:found.format};
+      }
+    }else if(zx){
+      const w=video.videoWidth,h=video.videoHeight;if(w){
+        const sc=Math.min(1,1280/Math.max(w,h));work.width=Math.round(w*sc);work.height=Math.round(h*sc);
+        const ctx=work.getContext("2d",{willReadFrequently:true});ctx.drawImage(video,0,0,work.width,work.height);
+        const Z=zx.Z;
+        try{const src=new Z.HTMLCanvasElementLuminanceSource(work);const bm=new Z.BinaryBitmap(new Z.HybridBinarizer(src));
+          const res=zx.r.decode(bm);found={raw:res.getText(),format:String(res.getBarcodeFormat())}}catch(e){}
+      }
+    }
+    if(found&&found.raw){
+      const now=Date.now();
+      if(!(found.raw===lastRaw&&now-lastAt<2500)){lastRaw=found.raw;lastAt=now;onCode(found)}
+    }
+  }catch(e){}
+  scheduleLoop();
+}
+function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();const o=a.createOscillator(),g=a.createGain();o.frequency.value=1040;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();setTimeout(()=>{o.stop();a.close()},110)}catch(e){}try{navigator.vibrate&&navigator.vibrate(70)}catch(e){}}
+
+function onCode(c){
+  beep();
+  let g=null,gt="",lot="",per="";
+  if(/data.?matrix|qr/i.test(c.format)||c.raw.length>16){
+    g=parseGS1(c.raw);
+    if(!g){const m=c.raw.match(/^(3400\d{9})/);if(m)g={gtin:"0"+m[1]}}
+  }
+  if(g){gt=normGtin(g.gtin);lot=g.lot||"";const d=gs1Date(g.exp);per=d?fmtPer(d):""}
+  else gt=normGtin(c.raw);
+  if(!gt&&!lot){msg("Code lu mais non reconnu : "+c.raw.slice(0,40),"warn");return}
+  paused=true;
+  $("f-code").value=showCode(gt);$("f-des").value=lookup(gt);$("f-lot").value=lot;$("f-per").value=per;$("f-qte").value="1";
+  const full=gt&&lot&&per;
+  $("res-title").textContent=full?"Data Matrix lu ✓":"Code produit lu";
+  $("res").hidden=false;
+  msg(full?(lookup(gt)?"Vérifie puis enregistre.":"Nouveau produit : indique sa désignation."):"Il manque le lot et/ou la péremption : saisis-les (ils sont imprimés sur la boîte).","warn");
+  setTimeout(()=>{(!$("f-des").value?$("f-des"):!$("f-lot").value?$("f-lot"):!$("f-per").value?$("f-per"):$("btn-save")).focus({preventScroll:false})},50);
+}
+function closeRes(){$("res").hidden=true;lastAt=Date.now();paused=false;if(running)msg("Caméra active. Présente le code suivant.")}
+function saveLot(){
+  const code=$("f-code").value.trim();const gtin=normGtin(code);
+  const des=$("f-des").value.trim(),lot=$("f-lot").value.trim(),per=parsePer($("f-per").value);
+  const qte=Math.max(1,parseInt($("f-qte").value,10)||1);
+  if(code&&!gtin)return msg("Code invalide (8, 12, 13 ou 14 chiffres attendus).","err");
+  if(!des)return msg("Indique la désignation du produit.","err");
+  if(!per)return msg("Date de péremption invalide (ex. 03/2027).","err");
+  const id=safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot"));
+  const i=lots.findIndex(l=>l.id===id);
+  if(i>=0&&lots[i].statut!=="sorti"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des}
+  else{const l={id,gtin,cip:showCode(gtin),designation:des,lot,peremption:per,qte,statut:"stock",ajoute:new Date().toISOString()};if(i>=0)lots[i]=l;else lots.push(l)}
+  if(gtin&&cat[gtin]!==des){cat[gtin]=des;store("pz_cat",cat)}
+  if(!store("pz_lots",lots))return;
+  toast("Lot enregistré ✓");renderList();
+  if(!$("v-scan").hidden&&running)closeRes();
+  else{$("res").hidden=true;msg("Enregistré.")}
+}
+
+/* ---------- liste ---------- */
+const isStock=l=>l.statut!=="sorti";
+function renderList(){
+  const stock=lots.filter(isStock).map(l=>({...l,dl:daysLeft(l.peremption)}));
+  $("s-exp").textContent=stock.filter(l=>l.dl<0).length;
+  $("s-3").textContent=stock.filter(l=>l.dl>=0&&l.dl<=90).length;
+  $("s-6").textContent=stock.filter(l=>l.dl>90&&l.dl<=180).length;
+  $("s-all").textContent=stock.length;
+  const q=$("q").value.trim().toLowerCase();
+  let rows=filter==="sortis"?lots.filter(l=>!isStock(l)).map(l=>({...l,dl:daysLeft(l.peremption)})):stock.filter(l=>filter==="sortir"?l.dl<=90:filter==="six"?(l.dl>90&&l.dl<=180):true);
+  if(q)rows=rows.filter(l=>[l.designation,l.lot,l.cip,l.gtin].join(" ").toLowerCase().includes(q));
+  rows.sort((a,b)=>a.peremption<b.peremption?-1:a.peremption>b.peremption?1:0);
+  const box=$("list");box.textContent="";
+  if(!rows.length){box.append(el("div","empty",lots.length?"Rien dans cette vue.":"Aucun lot pour l'instant. Va dans « Scanner »."));return}
+  for(const l of rows){
+    const done=!isStock(l);
+    const r=el("div","row "+(done?"done":klass(l.dl)));
+    r.append(el("div","tag"));
+    const b=el("div","body");
+    b.append(el("div","nm",l.designation||"(sans nom)"));
+    b.append(el("div","sub","Lot "+(l.lot||"—")+" · ×"+(l.qte||1)+(l.cip?" · "+l.cip:"")));
+    const s=el("div","side");
+    s.append(el("div","dt",fmtPer(l.peremption)));
+    s.append(el("span","badge",done?"Sorti":badgeText(l.dl)));
+    const bt=el("button","btn",done?"Remettre":"Sorti");
+    bt.addEventListener("click",()=>{const x=lots.find(z=>z.id===l.id);if(!x)return;x.statut=done?"stock":"sorti";x.sortiLe=done?"":new Date().toISOString();store("pz_lots",lots);renderList()});
+    s.append(bt);
+    if(done){const d=el("button","btn danger","Supprimer");d.addEventListener("click",()=>{if(d.dataset.s!=="1"){d.dataset.s="1";d.textContent="Confirmer ?";setTimeout(()=>{d.dataset.s="";d.textContent="Supprimer"},3000);return}lots=lots.filter(z=>z.id!==l.id);store("pz_lots",lots);renderList()});s.append(d)}
+    r.append(b,s);box.append(r);
+  }
+}
+
+/* ---------- CSV ---------- */
+function decodeBuf(buf){try{return new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch(e){return new TextDecoder("windows-1252").decode(buf)}}
+function parseCSV(text){
+  const first=text.split(/\r?\n/,1)[0]||"";const cnt=c=>first.split(c).length-1;
+  const d=cnt(";")>=cnt("\t")&&cnt(";")>=cnt(",")?";":cnt("\t")>=cnt(",")?"\t":",";
+  const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(q){if(ch==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}
+    else if(ch==='"')q=true;else if(ch===d){row.push(cur);cur=""}
+    else if(ch==="\n"){row.push(cur);rows.push(row);row=[];cur=""}else if(ch!=="\r")cur+=ch}
+  if(cur||row.length){row.push(cur);rows.push(row)}
+  return rows.filter(r=>r.some(x=>x.trim()));
+}
+let csvRows=[];
+$("imp-file").addEventListener("change",async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    csvRows=parseCSV(decodeBuf(await f.arrayBuffer()));
+    if(csvRows.length<2){$("imp-status").textContent="Fichier vide ou illisible.";return}
+    const head=csvRows[0];
+    for(const id of["imp-c1","imp-c2"]){const s=$(id);s.textContent="";head.forEach((h,i)=>{const o=document.createElement("option");o.value=i;o.textContent=(h||"Colonne "+(i+1)).trim();s.append(o)})}
+    const gi=head.findIndex(h=>/cip|ean|gtin|code/i.test(h)),ni=head.findIndex(h=>/d[eé]sign|libell|produit|nom|article/i.test(h));
+    $("imp-c1").value=gi>=0?gi:0;$("imp-c2").value=ni>=0?ni:Math.min(1,head.length-1);
+    $("imp-prev").textContent=(csvRows.length-1)+" lignes. Exemple : "+(csvRows[1]||[]).slice(0,4).join(" | ");
+    $("imp-map").hidden=false;$("imp-status").textContent="";
+  }catch(err){$("imp-status").textContent="Impossible de lire ce fichier."}
+});
+$("imp-go").addEventListener("click",()=>{
+  const c1=+$("imp-c1").value,c2=+$("imp-c2").value;let ok=0,skip=0;
+  for(const r of csvRows.slice(1)){const g=normGtin(r[c1]),n=(r[c2]||"").trim();if(g&&n){cat[g]=n.slice(0,120);ok++}else skip++}
+  if(!ok){$("imp-status").textContent="Aucune ligne exploitable (codes de 8, 12, 13 ou 14 chiffres attendus).";return}
+  store("pz_cat",cat);$("imp-status").textContent=ok+" produits importés"+(skip?" ("+skip+" lignes ignorées)":"")+".";$("imp-map").hidden=true;info();toast("Catalogue importé");
+});
+function exportCSV(){
+  const q=x=>{x=String(x==null?"":x);return/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};
+  const rows=[["CIP/EAN","Désignation","Lot","Péremption","Quantité","Statut"]];
+  lots.slice().sort((a,b)=>a.peremption<b.peremption?-1:1).forEach(l=>rows.push([l.cip||"",l.designation,l.lot||"",fmtPer(l.peremption),l.qte||1,isStock(l)?"en stock":"sorti"]));
+  const text="\ufeff"+rows.map(r=>r.map(q).join(";")).join("\r\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
+  a.download="peremptions-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function info(){$("m-info").textContent=Object.keys(cat).length+" produits dans le catalogue · "+lots.length+" lots enregistrés"}
+
+/* ---------- navigation ---------- */
+function show(v){
+  for(const k of["scan","list","menu"]){$("v-"+k).hidden=k!==v;$("n-"+k).setAttribute("aria-current",k===v?"page":"false")}
+  if(v!=="scan")stopCam();
+  if(v==="list")renderList();
+  if(v==="menu")info();
+}
+$("n-scan").addEventListener("click",()=>{show("scan")});
+$("n-list").addEventListener("click",()=>show("list"));
+$("n-menu").addEventListener("click",()=>show("menu"));
+$("btn-start").addEventListener("click",startCam);
+$("btn-save").addEventListener("click",saveLot);
+$("btn-skip").addEventListener("click",closeRes);
+$("torch").addEventListener("click",async()=>{try{torchOn=!torchOn;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch(e){torchOn=false}});
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;filter=b.dataset.f;document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",c===b));renderList()});
+$("q").addEventListener("input",renderList);
+$("m-export").addEventListener("click",exportCSV);
+$("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";$("res").hidden=false;msg("")});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()});
+renderList();
+</script>
+</body>
+</html>

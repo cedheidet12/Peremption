@@ -24,7 +24,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system
 button{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 [hidden]{display:none!important}
-input[type=text],input[type=search],input[type=number],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+input[type=text],input[type=search],input[type=number],input[type=password],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
 label.f{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .btn{border:1px solid var(--sage);background:transparent;color:var(--sage-d);border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}
 .btn.fill{background:var(--sage-d);border-color:var(--sage-d);color:#fff}
@@ -154,6 +154,8 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
 .menuitem{display:block;width:100%;text-align:left;padding:15px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:16px;cursor:pointer}
 #v-menu{padding:8px 16px}
 #imp-map{margin-top:10px}
+#sync-box{margin-top:16px;padding:14px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+#sync-box h3{margin:0 0 4px;font-size:16px}
 </style>
 <section id="v-menu" hidden>
   <button class="menuitem" id="m-manual">Ajouter un lot à la main</button>
@@ -167,6 +169,16 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
     <button class="btn fill" id="imp-go">Importer</button>
   </div>
   <p class="small" id="imp-status"></p>
+  <div id="sync-box">
+    <h3>Sauvegarde Google Sheet</h3>
+    <p class="small" style="margin:0">Envoie tes lots dans un Google Sheet à toi et déclenche le mail mensuel.</p>
+    <label class="f" for="sync-url">Adresse du script (se termine par /exec)</label>
+    <input id="sync-url" type="text" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <label class="f" for="sync-key">Phrase secrète</label>
+    <input id="sync-key" type="password" autocomplete="off">
+    <div class="acts"><button class="btn fill" id="sync-go">Enregistrer et synchroniser</button></div>
+    <p class="small" id="sync-status"></p>
+  </div>
   <p class="small" id="m-info"></p>
   <p class="small">Les données sont enregistrées sur ce téléphone. Pense à exporter régulièrement en CSV : si tu effaces les données du navigateur, elles disparaissent.</p>
 </section>
@@ -194,6 +206,8 @@ const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt
 function load(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):def}catch(e){return def}}
 function store(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast("Stockage plein ou bloqué");return false}}
 let lots=load("pz_lots",[]);
+lots.forEach(l=>{if(!l.maj)l.maj=l.ajoute||new Date().toISOString()});
+const touch=l=>{l.maj=new Date().toISOString()};
 let cat=load("pz_cat",{});
 let base=load("pz_base",{});
 let filter="sortir";
@@ -389,17 +403,18 @@ function saveLot(){
   if(!per)return msg("Date de péremption invalide (ex. 03/2027).","err");
   const id=safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot"));
   const i=lots.findIndex(l=>l.id===id);
-  if(i>=0&&lots[i].statut!=="sorti"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des}
-  else{const l={id,gtin,cip:showCode(gtin),designation:des,lot,peremption:per,qte,statut:"stock",ajoute:new Date().toISOString()};if(i>=0)lots[i]=l;else lots.push(l)}
+  if(i>=0&&lots[i].statut==="stock"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des;touch(lots[i])}
+  else{const l={id,gtin,cip:showCode(gtin),designation:des,lot,peremption:per,qte,statut:"stock",ajoute:new Date().toISOString(),sortiLe:""};touch(l);if(i>=0)lots[i]=l;else lots.push(l)}
   if(gtin&&cat[gtin]!==des){cat[gtin]=des;store("pz_cat",cat)}
   if(!store("pz_lots",lots))return;
+  scheduleSync();
   toast("Lot enregistré ✓");renderList();
   if(!$("v-scan").hidden&&running)closeRes();
   else{$("res").hidden=true;msg("Enregistré.")}
 }
 
 /* ---------- liste ---------- */
-const isStock=l=>l.statut!=="sorti";
+const isStock=l=>l.statut!=="sorti"&&l.statut!=="supprime";
 function renderList(){
   const stock=lots.filter(isStock).map(l=>({...l,dl:daysLeft(l.peremption)}));
   $("s-exp").textContent=stock.filter(l=>l.dl<0).length;
@@ -407,7 +422,7 @@ function renderList(){
   $("s-6").textContent=stock.filter(l=>l.dl>90&&l.dl<=180).length;
   $("s-all").textContent=stock.length;
   const q=$("q").value.trim().toLowerCase();
-  let rows=filter==="sortis"?lots.filter(l=>!isStock(l)).map(l=>({...l,dl:daysLeft(l.peremption)})):stock.filter(l=>filter==="sortir"?l.dl<=90:filter==="six"?(l.dl>90&&l.dl<=180):true);
+  let rows=filter==="sortis"?lots.filter(l=>l.statut==="sorti").map(l=>({...l,dl:daysLeft(l.peremption)})):stock.filter(l=>filter==="sortir"?l.dl<=90:filter==="six"?(l.dl>90&&l.dl<=180):true);
   if(q)rows=rows.filter(l=>[l.designation,l.lot,l.cip,l.gtin].join(" ").toLowerCase().includes(q));
   rows.sort((a,b)=>a.peremption<b.peremption?-1:a.peremption>b.peremption?1:0);
   const box=$("list");box.textContent="";
@@ -423,9 +438,9 @@ function renderList(){
     s.append(el("div","dt",fmtPer(l.peremption)));
     s.append(el("span","badge",done?"Sorti":badgeText(l.dl)));
     const bt=el("button","btn",done?"Remettre":"Sorti");
-    bt.addEventListener("click",()=>{const x=lots.find(z=>z.id===l.id);if(!x)return;x.statut=done?"stock":"sorti";x.sortiLe=done?"":new Date().toISOString();store("pz_lots",lots);renderList()});
+    bt.addEventListener("click",()=>{const x=lots.find(z=>z.id===l.id);if(!x)return;x.statut=done?"stock":"sorti";x.sortiLe=done?"":new Date().toISOString();touch(x);store("pz_lots",lots);scheduleSync();renderList()});
     s.append(bt);
-    if(done){const d=el("button","btn danger","Supprimer");d.addEventListener("click",()=>{if(d.dataset.s!=="1"){d.dataset.s="1";d.textContent="Confirmer ?";setTimeout(()=>{d.dataset.s="";d.textContent="Supprimer"},3000);return}lots=lots.filter(z=>z.id!==l.id);store("pz_lots",lots);renderList()});s.append(d)}
+    if(done){const d=el("button","btn danger","Supprimer");d.addEventListener("click",()=>{if(d.dataset.s!=="1"){d.dataset.s="1";d.textContent="Confirmer ?";setTimeout(()=>{d.dataset.s="";d.textContent="Supprimer"},3000);return}const x=lots.find(z=>z.id===l.id);if(x){x.statut="supprime";touch(x)}store("pz_lots",lots);scheduleSync();renderList()});s.append(d)}
     r.append(b,s);box.append(r);
   }
 }
@@ -493,12 +508,48 @@ $("imp-go").addEventListener("click",()=>{
 function exportCSV(){
   const q=x=>{x=String(x==null?"":x);return/[;"\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};
   const rows=[["CIP/EAN","Désignation","Lot","Péremption","Quantité","Statut"]];
-  lots.slice().sort((a,b)=>a.peremption<b.peremption?-1:1).forEach(l=>rows.push([l.cip||"",l.designation,l.lot||"",fmtPer(l.peremption),l.qte||1,isStock(l)?"en stock":"sorti"]));
+  lots.filter(l=>l.statut!=="supprime").sort((a,b)=>a.peremption<b.peremption?-1:1).forEach(l=>rows.push([l.cip||"",l.designation,l.lot||"",fmtPer(l.peremption),l.qte||1,isStock(l)?"en stock":"sorti"]));
   const text="\ufeff"+rows.map(r=>r.map(q).join(";")).join("\r\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
   a.download="peremptions-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-function info(){$("m-info").textContent=new Set([...Object.keys(base),...Object.keys(cat)]).size+" produits dans le catalogue · "+lots.length+" lots enregistrés"}
+function info(){$("m-info").textContent=new Set([...Object.keys(base),...Object.keys(cat)]).size+" produits dans le catalogue · "+lots.filter(l=>l.statut!=="supprime").length+" lots enregistrés"}
+
+
+/* ---------- synchronisation Google Sheet ---------- */
+let syncCfg=load("pz_sync",{url:"",cle:""});
+let syncTimer=0,syncBusy=false;
+function syncStatus(t){$("sync-status").textContent=t}
+function scheduleSync(){if(!syncCfg.url||!syncCfg.cle)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>doSync(false),2500)}
+async function doSync(manual){
+  if(!syncCfg.url||!syncCfg.cle){if(manual)syncStatus("Renseigne l'adresse du script et la phrase secrète.");return}
+  if(syncBusy){scheduleSync();return}
+  syncBusy=true;if(manual)syncStatus("Synchronisation…");
+  try{
+    const r=await fetch(syncCfg.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({cle:syncCfg.cle,lots}),redirect:"follow"});
+    const j=await r.json();
+    if(!j.ok){syncStatus(j.erreur==="cle"?"Phrase secrète refusée : vérifie-la (et qu'elle n'est plus « CHANGE-MOI » dans le script).":"Erreur du script : "+(j.erreur||"inconnue"));syncBusy=false;return}
+    let changed=0;
+    for(const rl of j.lots||[]){
+      rl.qte=Number(rl.qte)||1;
+      const i=lots.findIndex(x=>x.id===rl.id);
+      if(i<0){lots.push(rl);changed++}
+      else if(String(rl.maj||"")>String(lots[i].maj||"")){lots[i]=rl;changed++}
+    }
+    if(changed){store("pz_lots",lots);renderList()}
+    syncCfg.last=new Date().toISOString();store("pz_sync",syncCfg);
+    syncStatus("Synchronisé ✓ "+new Date().toLocaleString("fr-FR")+" · "+(j.lots||[]).length+" lots dans le Sheet");
+  }catch(e){syncStatus("Synchronisation impossible (connexion ou adresse). Les lots restent enregistrés sur le téléphone.")}
+  syncBusy=false;
+}
+$("sync-url").value=syncCfg.url||"";$("sync-key").value=syncCfg.cle||"";
+if(syncCfg.last)syncStatus("Dernière synchronisation : "+new Date(syncCfg.last).toLocaleString("fr-FR"));
+$("sync-go").addEventListener("click",()=>{
+  const u=$("sync-url").value.trim(),k=$("sync-key").value;
+  if(u&&!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){syncStatus("L'adresse doit ressembler à https://script.google.com/macros/s/…/exec");return}
+  syncCfg={url:u,cle:k,last:syncCfg.last};store("pz_sync",syncCfg);doSync(true);
+});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleSync()});
 
 /* ---------- navigation ---------- */
 function show(v){
@@ -521,6 +572,7 @@ $("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code")
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()});
 renderList();
 loadBase();
+scheduleSync();
 </script>
 </body>
 </html>

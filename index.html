@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#43654a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Péremptions</title>
 <style>
 :root{
@@ -598,6 +599,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()})
 renderList();
 loadBase();
 scheduleSync();
+if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>
 </body>
 </html>

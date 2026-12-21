@@ -409,7 +409,7 @@ async function onlineLookup(gt){
     });
   try{return await Promise.any(hosts.map(one))}catch(e){return null}
 }
-function lotId(gtin,des,lot){return safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot").toUpperCase())}
+function lotId(gtin,des,lot,per){return safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot?lot.toUpperCase():"sans-lot"+(per?"_"+per:"")))}
 let seenSer=new Set(),curSerKey="",curRaw="",lastAdd=null,undoT=0,diffPer="";
 function showUndo(on){const b=$("btn-undo");b.hidden=!on;clearTimeout(undoT);if(on)undoT=setTimeout(()=>{b.hidden=true;lastAdd=null},9000)}
 function saveLot(){
@@ -419,7 +419,7 @@ function saveLot(){
   if(code&&!gtin)return msg("Code invalide (8, 12, 13 ou 14 chiffres attendus).","err");
   if(!des)return msg("Indique la désignation du produit.","err");
   if(!per)return msg("Date de péremption invalide (ex. 03/2027).","err");
-  const id=lotId(gtin,des,lot);
+  const id=lotId(gtin,des,lot,per);
   const i=lots.findIndex(l=>l.id===id);
   let cumul=0,diff=false;
   if(i>=0&&lots[i].statut==="stock"){const old=lots[i].peremption;diff=per!==old;lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per<old?per:old;lots[i].designation=des;touch(lots[i]);cumul=lots[i].qte;if(diff)diffPer=lots[i].peremption}

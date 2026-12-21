@@ -77,12 +77,14 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
     </div>
   </div>
   <p id="scanmsg" hidden></p>
+  <button class="btn" id="btn-undo" hidden style="margin:8px 16px 0">↩ Annuler le dernier ajout</button>
   <div id="res" hidden>
     <h2 id="res-title">Produit détecté</h2>
     <div id="fiche">
       <div id="fi-name"></div>
       <div id="fi-src" class="small"></div>
       <div id="fi-grid"></div>
+      <div id="fi-raw" class="small" style="margin-top:8px;word-break:break-all"></div>
     </div>
     <p class="small" style="margin:12px 0 0">Corriger si besoin :</p>
     <label class="f" for="f-code">Code (CIP / EAN)</label>
@@ -347,7 +349,17 @@ function onCode(c){
   if(g){gt=normGtin(g.gtin);lot=g.lot||"";const d=gs1Date(g.exp);per=d?fmtPer(d):""}
   else gt=normGtin(c.raw);
   if(!gt&&!lot){msg("Code lu mais non reconnu : "+c.raw.slice(0,40),"warn");return}
-  paused=true;
+  const sk=g&&g.serial&&gt?gt+"_"+g.serial:"";
+  if(sk&&seenSer.has(sk)){msg("Cette boîte vient déjà d'être comptée.","warn");return}
+  if(gt&&lot&&per){
+    const ex=lots.find(l=>l.id===lotId(gt,"",lot.trim())&&l.statut==="stock");
+    if(ex){
+      ex.qte=(ex.qte||1)+1;touch(ex);if(!store("pz_lots",lots))return;scheduleSync();
+      if(sk)seenSer.add(sk);lastAdd={id:ex.id,prev:ex.qte-1,sk};
+      msg((ex.designation||"Produit")+" · lot "+lot+" : "+ex.qte+" boîtes ✓");showUndo(true);renderList();return;
+    }
+  }
+  paused=true;curSerKey=sk;curRaw=c.raw;
   const nm=lookup(gt);curSerial=(g&&g.serial)||"";curSrc=nm?"catalogue de la pharmacie":"";
   $("f-code").value=showCode(gt);$("f-des").value=nm;$("f-lot").value=lot;$("f-per").value=per;$("f-qte").value="1";
   const full=gt&&lot&&per;
@@ -363,7 +375,7 @@ function onCode(c){
   }
   $("res").scrollIntoView({behavior:"smooth",block:"start"});
 }
-function closeRes(){$("res").hidden=true;curSerial="";curSrc="";lastAt=Date.now();paused=false;window.scrollTo({top:0,behavior:"smooth"});if(running)msg("Caméra active. Présente le code suivant.")}
+function closeRes(){$("res").hidden=true;curSerial="";curSrc="";curSerKey="";curRaw="";lastAt=Date.now();paused=false;window.scrollTo({top:0,behavior:"smooth"});if(running)msg("Caméra active. Présente le code suivant.")}
 
 /* ---------- fiche produit ---------- */
 let curSerial="",curSrc="";
@@ -378,6 +390,7 @@ function renderFiche(){
   const p=parsePer($("f-per").value);
   if(p){const d=daysLeft(p);add("Péremption",fmtPer(p)+" · "+badgeText(d),klass(d))}else add("Péremption","—");
   if(curSerial)add("N° de série",curSerial);
+  $("fi-raw").textContent=curRaw?"Contenu lu : "+curRaw.replace(/\u001d/g,"␝"):"";
   add("Quantité",$("f-qte").value||"1");
 }
 for(const id of["f-code","f-des","f-lot","f-per","f-qte"])$(id).addEventListener("input",renderFiche);
@@ -394,6 +407,9 @@ async function onlineLookup(gt){
     });
   try{return await Promise.any(hosts.map(one))}catch(e){return null}
 }
+function lotId(gtin,des,lot){return safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot").toUpperCase())}
+let seenSer=new Set(),curSerKey="",curRaw="",lastAdd=null,undoT=0;
+function showUndo(on){const b=$("btn-undo");b.hidden=!on;clearTimeout(undoT);if(on)undoT=setTimeout(()=>{b.hidden=true;lastAdd=null},9000)}
 function saveLot(){
   const code=$("f-code").value.trim();const gtin=normGtin(code);
   const des=$("f-des").value.trim(),lot=$("f-lot").value.trim(),per=parsePer($("f-per").value);
@@ -401,14 +417,16 @@ function saveLot(){
   if(code&&!gtin)return msg("Code invalide (8, 12, 13 ou 14 chiffres attendus).","err");
   if(!des)return msg("Indique la désignation du produit.","err");
   if(!per)return msg("Date de péremption invalide (ex. 03/2027).","err");
-  const id=safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot"));
+  const id=lotId(gtin,des,lot);
   const i=lots.findIndex(l=>l.id===id);
-  if(i>=0&&lots[i].statut==="stock"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des;touch(lots[i])}
+  let cumul=0;
+  if(i>=0&&lots[i].statut==="stock"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des;touch(lots[i]);cumul=lots[i].qte}
   else{const l={id,gtin,cip:showCode(gtin),designation:des,lot,peremption:per,qte,statut:"stock",ajoute:new Date().toISOString(),sortiLe:""};touch(l);if(i>=0)lots[i]=l;else lots.push(l)}
   if(gtin&&cat[gtin]!==des){cat[gtin]=des;store("pz_cat",cat)}
   if(!store("pz_lots",lots))return;
   scheduleSync();
-  toast("Lot enregistré ✓");renderList();
+  if(curSerKey)seenSer.add(curSerKey);
+  toast(cumul?"Même lot : quantité "+cumul+" ✓":"Lot enregistré ✓");renderList();
   if(!$("v-scan").hidden&&running)closeRes();
   else{$("res").hidden=true;msg("Enregistré.")}
 }
@@ -564,11 +582,16 @@ $("n-menu").addEventListener("click",()=>show("menu"));
 $("btn-start").addEventListener("click",startCam);
 $("btn-save").addEventListener("click",saveLot);
 $("btn-skip").addEventListener("click",closeRes);
+$("btn-undo").addEventListener("click",()=>{
+  if(!lastAdd)return;const x=lots.find(l=>l.id===lastAdd.id);
+  if(x){x.qte=lastAdd.prev;touch(x);store("pz_lots",lots);scheduleSync();renderList();msg((x.designation||"Produit")+" : retour à "+x.qte+" boîte(s).")}
+  if(lastAdd.sk)seenSer.delete(lastAdd.sk);lastAdd=null;showUndo(false);
+});
 $("torch").addEventListener("click",async()=>{try{torchOn=!torchOn;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch(e){torchOn=false}});
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;filter=b.dataset.f;document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",c===b));renderList()});
 $("q").addEventListener("input",renderList);
 $("m-export").addEventListener("click",exportCSV);
-$("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";curSerial="";curSrc="";$("res").hidden=false;renderFiche();msg("")});
+$("m-manual").addEventListener("click",()=>{show("scan");paused=true;$("f-code").value="";$("f-des").value="";$("f-lot").value="";$("f-per").value="";$("f-qte").value="1";$("res-title").textContent="Saisie manuelle";curSerial="";curSrc="";curSerKey="";curRaw="";$("res").hidden=false;renderFiche();msg("")});
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()});
 renderList();
 loadBase();

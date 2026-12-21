@@ -183,6 +183,8 @@ header h1{margin:0;font-size:20px;letter-spacing:-.01em}
     <p class="small" id="sync-status"></p>
   </div>
   <p class="small" id="m-info"></p>
+  <div class="acts"><button class="btn" id="m-upd">Rechercher une mise à jour</button></div>
+  <p class="small" id="m-upd-st"></p>
   <p class="small">Les données sont enregistrées sur ce téléphone. Pense à exporter régulièrement en CSV : si tu effaces les données du navigateur, elles disparaissent.</p>
 </section>
 
@@ -246,8 +248,10 @@ function lookup(g){
   if(g[0]!=="0"){const b=g.slice(1,13),a="0"+b+ean13chk(b);n=cat[a]||base[a]}
   return n||"";
 }
+const APP_V="21/12/2026";
+let baseMaj=load("pz_base_maj","");
 function loadBase(){
-  fetch("catalogue.json",{cache:"no-cache"}).then(r=>r.json()).then(j=>{const it=j&&j.items;if(it&&Object.keys(it).length){base=it;store("pz_base",base)}}).catch(()=>{});
+  return fetch("catalogue.json",{cache:"no-cache"}).then(r=>r.json()).then(j=>{const it=j&&j.items;if(it&&Object.keys(it).length){base=it;baseMaj=j.maj||"";store("pz_base",base);store("pz_base_maj",baseMaj);info();return true}return false}).catch(()=>false);
 }
 
 /* ---------- GS1 ---------- */
@@ -534,7 +538,19 @@ function exportCSV(){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
   a.download="peremptions-"+new Date().toISOString().slice(0,10)+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
-function info(){$("m-info").textContent=new Set([...Object.keys(base),...Object.keys(cat)]).size+" produits dans le catalogue · "+lots.filter(l=>l.statut!=="supprime").length+" lots enregistrés"}
+function fmtJ(i){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(i||"");return m?m[3]+"/"+m[2]+"/"+m[1]:""}
+function info(){$("m-info").textContent=new Set([...Object.keys(base),...Object.keys(cat)]).size+" produits dans le catalogue"+(baseMaj?" (base du "+fmtJ(baseMaj)+")":"")+" · "+lots.filter(l=>l.statut!=="supprime").length+" lots enregistrés · appli du "+APP_V}
+$("m-upd").addEventListener("click",async()=>{
+  const st=$("m-upd-st");st.textContent="Recherche en cours…";
+  if(!navigator.onLine){st.textContent="Pas de connexion internet.";return}
+  const before=baseMaj,nb=Object.keys(base).length;
+  const ok=await loadBase();
+  let reg=null;try{reg=await navigator.serviceWorker.getRegistration();if(reg)await reg.update()}catch(e){}
+  if(!ok){st.textContent="Impossible de joindre le serveur, réessaie plus tard.";return}
+  const diff=Object.keys(base).length-nb;
+  st.textContent="Catalogue à jour"+(baseMaj&&baseMaj!==before?" (nouvelle base du "+fmtJ(baseMaj)+", "+(diff>=0?"+":"")+diff+" produits)":"")+". L'appli se recharge…";
+  setTimeout(()=>location.reload(),1200);
+});
 
 
 /* ---------- synchronisation Google Sheet ---------- */
@@ -599,7 +615,12 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCam()})
 renderList();
 loadBase();
 scheduleSync();
-if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+if("serviceWorker" in navigator){
+  addEventListener("load",()=>navigator.serviceWorker.register("sw.js").then(r=>{r.update().catch(()=>{})}).catch(()=>{}));
+  let hadCtl=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadCtl)toast("Mise à jour installée : elle s'applique à la prochaine ouverture");hadCtl=true});
+}
+let lastBase=Date.now();document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-lastBase>36e5){lastBase=Date.now();loadBase()}});
 </script>
 </body>
 </html>

@@ -354,9 +354,11 @@ function onCode(c){
   if(gt&&lot&&per){
     const ex=lots.find(l=>l.id===lotId(gt,"",lot.trim())&&l.statut==="stock");
     if(ex){
+      const pi=parsePer(per),prevPer=ex.peremption;let dnote="";
+      if(pi&&pi!==prevPer){if(pi<prevPer)ex.peremption=pi;dnote=" · date différente ("+fmtPer(pi)+" au lieu de "+fmtPer(prevPer)+"), la plus proche gardée : "+fmtPer(ex.peremption)}
       ex.qte=(ex.qte||1)+1;touch(ex);if(!store("pz_lots",lots))return;scheduleSync();
-      if(sk)seenSer.add(sk);lastAdd={id:ex.id,prev:ex.qte-1,sk};
-      msg((ex.designation||"Produit")+" · lot "+lot+" : "+ex.qte+" boîtes ✓");showUndo(true);renderList();return;
+      if(sk)seenSer.add(sk);lastAdd={id:ex.id,prev:ex.qte-1,sk,prevPer};
+      msg((ex.designation||"Produit")+" · lot "+lot+" : "+ex.qte+" boîtes ✓"+dnote,dnote?"warn":"");showUndo(true);renderList();return;
     }
   }
   paused=true;curSerKey=sk;curRaw=c.raw;
@@ -408,7 +410,7 @@ async function onlineLookup(gt){
   try{return await Promise.any(hosts.map(one))}catch(e){return null}
 }
 function lotId(gtin,des,lot){return safeId((gtin||"m_"+des.toLowerCase().slice(0,40))+"_"+(lot||"sans-lot").toUpperCase())}
-let seenSer=new Set(),curSerKey="",curRaw="",lastAdd=null,undoT=0;
+let seenSer=new Set(),curSerKey="",curRaw="",lastAdd=null,undoT=0,diffPer="";
 function showUndo(on){const b=$("btn-undo");b.hidden=!on;clearTimeout(undoT);if(on)undoT=setTimeout(()=>{b.hidden=true;lastAdd=null},9000)}
 function saveLot(){
   const code=$("f-code").value.trim();const gtin=normGtin(code);
@@ -419,14 +421,14 @@ function saveLot(){
   if(!per)return msg("Date de péremption invalide (ex. 03/2027).","err");
   const id=lotId(gtin,des,lot);
   const i=lots.findIndex(l=>l.id===id);
-  let cumul=0;
-  if(i>=0&&lots[i].statut==="stock"){lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per;lots[i].designation=des;touch(lots[i]);cumul=lots[i].qte}
+  let cumul=0,diff=false;
+  if(i>=0&&lots[i].statut==="stock"){const old=lots[i].peremption;diff=per!==old;lots[i].qte=(lots[i].qte||1)+qte;lots[i].peremption=per<old?per:old;lots[i].designation=des;touch(lots[i]);cumul=lots[i].qte;if(diff)diffPer=lots[i].peremption}
   else{const l={id,gtin,cip:showCode(gtin),designation:des,lot,peremption:per,qte,statut:"stock",ajoute:new Date().toISOString(),sortiLe:""};touch(l);if(i>=0)lots[i]=l;else lots.push(l)}
   if(gtin&&cat[gtin]!==des){cat[gtin]=des;store("pz_cat",cat)}
   if(!store("pz_lots",lots))return;
   scheduleSync();
   if(curSerKey)seenSer.add(curSerKey);
-  toast(cumul?"Même lot : quantité "+cumul+" ✓":"Lot enregistré ✓");renderList();
+  toast(cumul?"Même lot : quantité "+cumul+" ✓"+(diff?" · dates différentes, la plus proche gardée ("+fmtPer(diffPer)+")":""):"Lot enregistré ✓");renderList();
   if(!$("v-scan").hidden&&running)closeRes();
   else{$("res").hidden=true;msg("Enregistré.")}
 }
@@ -584,7 +586,7 @@ $("btn-save").addEventListener("click",saveLot);
 $("btn-skip").addEventListener("click",closeRes);
 $("btn-undo").addEventListener("click",()=>{
   if(!lastAdd)return;const x=lots.find(l=>l.id===lastAdd.id);
-  if(x){x.qte=lastAdd.prev;touch(x);store("pz_lots",lots);scheduleSync();renderList();msg((x.designation||"Produit")+" : retour à "+x.qte+" boîte(s).")}
+  if(x){x.qte=lastAdd.prev;if(lastAdd.prevPer)x.peremption=lastAdd.prevPer;touch(x);store("pz_lots",lots);scheduleSync();renderList();msg((x.designation||"Produit")+" : retour à "+x.qte+" boîte(s).")}
   if(lastAdd.sk)seenSer.delete(lastAdd.sk);lastAdd=null;showUndo(false);
 });
 $("torch").addEventListener("click",async()=>{try{torchOn=!torchOn;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:torchOn}]})}catch(e){torchOn=false}});
